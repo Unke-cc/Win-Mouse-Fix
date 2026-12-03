@@ -162,7 +162,7 @@ $messageContract = Join-Path $repositoryRoot "src\shared\messages.json"
 if (Test-Path -LiteralPath $messageContract -PathType Leaf) {
     try {
         $messages = Get-Content -LiteralPath $messageContract -Raw | ConvertFrom-Json
-        if ($messages.configuration.transport -ne "file" -or $messages.configuration.configVersion -ne 2) {
+        if ($messages.configuration.transport -ne "file" -or $messages.configuration.configVersion -ne 2 -or $messages.configuration.pollIntervalMs -ne 1000) {
             Add-CodeError "src/shared/messages.json must describe the version 2 file configuration transport."
         } elseif ($messages.control.transport -ne "windowsMessage" -or
                   $messages.control.messages.reloadConfig -ne "0x8001" -or

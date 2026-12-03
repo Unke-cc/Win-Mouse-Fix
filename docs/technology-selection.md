@@ -16,11 +16,13 @@ Win Mouse Fix 只面向 Windows。鼠标核心固定为 **AutoHotkey v2**，设�
 | 配置管理 | ProfileService + JSON | 多套配置、导入导出、备份恢复 |
 | 更新检查 | HttpClient | GitHub 优先，失败改查 Gitee |
 | 内存 | `MemoryService.TrimWorkingSet()` | 隐藏设置窗口或进托盘时修剪工作集 |
+| 核心恢复 | 物理按键核对 + 看门狗 + 热键重试 | 避免松手消息丢失或注册失败后按键持续失效 |
+| 核心日志 | UTF-8 文件 | `%AppData%\WinMouseFix\engine.log`，超过 256 KB 重置 |
 | 后续 IPC | NamedPipeClientStream | 未实现 |
 | 鼠标核心 | AutoHotkey v2 | 手势、滚轮模式、应用规则 |
 | 核心打包 | Ahk2Exe | 脚本与运行环境一并打包 |
 | 安装 | Inno Setup | 当前用户安装、快捷方式、卸载 |
-| 单实例 | `Mutex` + `EventWaitHandle` | 阻止重复窗口和核心 |
+| 单实例 | `Mutex` + `EventWaitHandle` | 阻止重复设置窗口和托盘；核心另用 AutoHotkey `#SingleInstance` |
 
 ## 2. GUI 方案比较
 
@@ -32,11 +34,11 @@ Win Mouse Fix 只面向 Windows。鼠标核心固定为 **AutoHotkey v2**，设�
 
 ## 3. GUI 与鼠标核心的关系
 
-GUI 是配置的唯一写入者。核心只读取并执行，不改用户设置。登录运行命令是 `WinMouseFix.Tray.exe --background`。
+GUI 和托盘通过同一套配置服务写入用户设置；核心只读取并执行，不改用户设置。登录运行命令是 `WinMouseFix.Tray.exe --background`。
 
 滚轮：`takeOverWheel=false` 时不注册全局滚轮热键，仅在已映射的中键/侧键按下时临时挂滚轮，用于按钮页手势。平滑/惯性才常驻接管垂直滚轮速度。核心不再用键盘修饰键拦截普通滚动，也不再按滚轮频率猜测触控板。
 
-Named Pipes 未加入。滑块使用 GUI 现有延迟保存。无效配置时核心沿用上一份有效配置。
+Named Pipes 未加入。滑块使用 GUI 的 400 ms 延迟保存，写盘成功后立即通知核心重载。核心的非法 JSON 文件回退到默认配置并做字段归一化；GUI 会尝试备份无法解析的配置文件，再使用默认设置并提示。
 
 ## 4. 系统与发布体积
 
@@ -55,6 +57,6 @@ Named Pipes 未加入。滑块使用 GUI 现有延迟保存。无效配置时核
 - 左键、右键无法录入手势。
 - 无映射键按下时位移定时器不空转。
 - GitHub 失败改查 Gitee。
-- 无效配置时核心不退出。
+- 无法解析的配置不会导致核心启动退出，字段错误会被归一化。
 - 重复普通启动只前置窗口；重复 `--background` 不弹窗。
 - `validate.ps1`、`package.ps1` 成功；GUI+托盘体积不超过 10 MiB。

@@ -3,7 +3,7 @@
   "configuration": {
     "transport": "file",
     "path": "%AppData%\\WinMouseFix\\config.json",
-    "pollIntervalMs": 250,
+    "pollIntervalMs": 1000,
     "configVersion": 2
   },
   "control": {

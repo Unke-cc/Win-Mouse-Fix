@@ -20,7 +20,8 @@ Win Mouse Fix 是面向 Windows 的鼠标辅助工具。通过设置窗口配置
 - 按住中键或侧键时的滚轮手势在按钮页配置，不使用键盘修饰键拦截滚轮。
 - 应用排除、全屏自动暂停、登录后托盘运行（后两项固定开启，界面无开关）。
 - 多套配置切换、导入、导出、备份和恢复。
-- 更新检查优先 GitHub，失败后改查 Gitee；支持正式版和 Beta。
+- 更新检查优先 GitHub，失败后改查 Gitee；支持正式版和 Beta，以及下载、SHA256 校验和启动安装程序。
+- 核心支持丢失松手消息的自动恢复、失败热键的退避重试，并记录运行日志。
 
 当前不支持：把触控板当主输入、按设备来源精确区分触控板与鼠标、云端同步、账号、在线配置分享、企业集中管理、多设备独立配置。
 
@@ -52,7 +53,7 @@ docs/           # 产品与技术文档
 
 ## 本地运行与检查
 
-开发环境需要 .NET SDK、.NET Framework 4.8 Developer Pack 和 Windows PowerShell：
+开发环境需要 .NET SDK、.NET Framework 4.8 Developer Pack 和 PowerShell 7；开发脚本还需要 AutoHotkey v2：
 
 ```powershell
 .\scripts\dev.ps1
@@ -60,9 +61,9 @@ docs/           # 产品与技术文档
 .\scripts\build.ps1
 ```
 
-`dev.ps1` 启动设置窗口、托盘和鼠标核心；`validate.ps1` 检查配置、核心源文件并构建 WPF；`build.ps1` 生成 `dist/app/WinMouseFix.exe`、`dist/app/WinMouseFix.Tray.exe` 和 `dist/app/WinMouseFix.Engine.exe`。
+`dev.ps1` 启动设置窗口；设置窗口确保托盘运行，并在已启用时拉起鼠标核心，托盘也会按配置启动核心。`validate.ps1` 当前执行 21 项检查，包括配置、GUI / 托盘构建、GUI 辅助窗口、配置测试和核心自检；`build.ps1` 生成 `dist/app/WinMouseFix.exe`、`dist/app/WinMouseFix.Tray.exe` 和 `dist/app/WinMouseFix.Engine.exe`。
 
-首次启动按鼠标按键数量套用默认映射。设置窗口宽 480 px，内容区 440 px，切换页面时左上角固定、只改高度。通用、滚动、关于页没有整页滚动条。
+首次启动按系统报告的鼠标按键数量套用默认映射；已有配置时保留现有映射。设置窗口目标宽 480 px，内容区 440 px，切换页面时左上角固定、只改高度。通用、滚动、关于页没有整页滚动条；按钮页映射列表不启用内部滚动，矮屏幕上会被裁切。
 
 ## 生成安装程序
 
@@ -76,6 +77,8 @@ docs/           # 产品与技术文档
 输出 `dist/WinMouseFix-Setup-0.1.9.exe`。找不到 Inno Setup 时，把 `INNO_SETUP_COMPILER` 指向 `ISCC.exe`。
 
 安装到 `%LocalAppData%\Programs\Win Mouse Fix`（当前用户，可不选管理员）。更新和卸载保留 `%AppData%\WinMouseFix`；卸载删除登录运行登记。登录运行命令为 `WinMouseFix.Tray.exe --background`。步骤见 [发布与安装](./docs/release-guide.md)。
+
+关闭设置窗口会先隐藏到托盘，隐藏 5 分钟或窗口可见但连续 5 分钟无键鼠操作后，设置进程自动保存并退出，托盘和核心继续运行。核心暂停、恢复、热键注册失败与恢复记录在 `%AppData%\WinMouseFix\engine.log`，文件超过 256 KB 时重置。
 
 ## 系统与体积
 
