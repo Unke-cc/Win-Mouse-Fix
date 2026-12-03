@@ -178,20 +178,23 @@ public sealed class UpdateService
 
     public async Task<SourceResolutionResult> ResolvePreferredSourceAsync()
     {
-        var githubFailure = await ProbeSourceAsync(UpdateSource.GitHub);
-        if (githubFailure is null)
+        // 两个源并发探测：串行时最差要等满 6 秒，并发后取最快可用的那个。
+        var githubProbe = ProbeSourceAsync(UpdateSource.GitHub);
+        var giteeProbe = ProbeSourceAsync(UpdateSource.Gitee);
+        await Task.WhenAll(githubProbe, giteeProbe);
+
+        if (githubProbe.Result is null)
         {
             return SourceResolutionResult.Available(UpdateSource.GitHub);
         }
 
-        var giteeFailure = await ProbeSourceAsync(UpdateSource.Gitee);
-        if (giteeFailure is null)
+        if (giteeProbe.Result is null)
         {
             return SourceResolutionResult.Available(UpdateSource.Gitee);
         }
 
         return SourceResolutionResult.Unavailable(
-            $"GitHub {githubFailure}；Gitee {giteeFailure}。项目链接暂不可用，请检查网络后重试。");
+            $"GitHub {githubProbe.Result}；Gitee {giteeProbe.Result}。项目链接暂不可用，请检查网络后重试。");
     }
 
     public Task<UpdateCheckResult> CheckAsync(Version currentVersion, bool includeBeta) =>
@@ -428,7 +431,8 @@ public sealed class UpdateService
 
             var expectedHash = await ReadExpectedHashAsync(artifact.Sha256Url, source, cancellationToken);
             using var stream = File.OpenRead(targetPath);
-            var actualHash = BitConverter.ToString(SHA256.Create().ComputeHash(stream)).Replace("-", string.Empty);
+            using var sha256 = SHA256.Create();
+            var actualHash = BitConverter.ToString(sha256.ComputeHash(stream)).Replace("-", string.Empty);
             if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException("安装包完整性校验失败。");

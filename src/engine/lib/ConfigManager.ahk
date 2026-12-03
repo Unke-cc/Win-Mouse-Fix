@@ -90,13 +90,13 @@ class ConfigManager {
 
         normalized := this.Normalize(config)
         ; 指纹对着 GetPreferredPath。即便内容来自回退。
-        this.fingerprint := this.GetFingerprint(this.GetPreferredPath())
+        this.fingerprint := this.GetContentFingerprint(this.GetPreferredPath())
         return normalized
     }
 
     HasChanged() {
         preferredPath := this.GetPreferredPath()
-        return this.GetFingerprint(preferredPath) != this.fingerprint
+        return this.GetContentFingerprint(preferredPath) != this.fingerprint
     }
 
     GetPreferredPath() {
@@ -106,18 +106,15 @@ class ConfigManager {
         return FileExist(this.defaultPath) ? this.defaultPath : ""
     }
 
-    ; 路径、mtime、长度、校验和。缺文件为 missing。
-    GetFingerprint(path) {
+    ; 内容指纹：路径 + 文件全文，整体做字符串比较。
+    ; 兜底轮询每秒执行一次，原先逐字符累加校验和是这里最大的单次开销（实测约 7 倍）；
+    ; 配置只有 1~2 KB，读全文后整体比较既快，也不会漏掉任何内容改动。
+    GetContentFingerprint(path) {
         if path = "" || !FileExist(path) {
             return "missing"
         }
         try {
-            content := FileRead(path, "UTF-8")
-            checksum := 0
-            loop parse content {
-                checksum := Mod(checksum * 131 + Ord(A_LoopField), 2147483647)
-            }
-            return path "|" FileGetTime(path, "M") "|" StrLen(content) "|" checksum
+            return path "`n" FileRead(path, "UTF-8")
         } catch {
             return path "|unavailable"
         }

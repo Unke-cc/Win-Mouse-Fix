@@ -64,11 +64,13 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer captureClickTimer;
     private readonly DispatcherTimer captureHoldTimer;
     private readonly DispatcherTimer capturePulseResetTimer = new() { Interval = TimeSpan.FromMilliseconds(1500) };
+    private static readonly SolidColorBrush RunningStatusBrush = CreateFrozenBrush(0x16, 0x85, 0x54);
+    private static readonly SolidColorBrush StoppedStatusBrush = CreateFrozenBrush(0x98, 0xA2, 0xB3);
     private int resizeVersion;
     private readonly DispatcherTimer coreStatusTimer;
     private readonly SemaphoreSlim saveLock = new(1, 1);
     private AppConfig config = new();
-    private AppConfig lastSavedConfig = new();
+    private string? lastSavedConfigJson;
     private INotifyCollectionChanged? observedRemaps;
     private bool loading = true;
     private bool exiting;
@@ -91,6 +93,7 @@ public partial class MainWindow : Window
     private UpdateCheckResult? pendingUpdate;
     private DownloadedUpdate? downloadedUpdate;
     private CancellationTokenSource? updateDownloadCancellation;
+    private bool? lastRunningState;
 
     internal event EventHandler? WindowHiddenToTray;
     internal event EventHandler? ActivityDetected;
@@ -118,7 +121,9 @@ public partial class MainWindow : Window
             CapturePlusIcon.Foreground = new SolidColorBrush(Color.FromRgb(0x8E, 0x95, 0xA2));
         };
 
-        coreStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        // 兜底轮询：核心启停由 Process.Exited 事件驱动，这里只负责发现外部手工启动/结束的核心。
+        // 1 秒轮询要每秒枚举一次全部进程，实测让设置窗口常驻多占约 3% CPU，没必要。
+        coreStatusTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         coreStatusTimer.Tick += CoreStatusTimer_Tick;
 
         InitializeComponent();
@@ -148,7 +153,7 @@ public partial class MainWindow : Window
             config = new AppConfig();
             loadError = "无法读取已保存的配置，当前使用默认设置。";
         }
-        lastSavedConfig = CloneConfig(config);
+        RememberSavedConfig();
         DataContext = config;
         SubscribeToConfig(config);
         UpdateScrollModeRadios();
@@ -331,8 +336,13 @@ public partial class MainWindow : Window
         await saveLock.WaitAsync();
         try
         {
-            await profileService.SaveCurrentAsync(config);
-            lastSavedConfig = CloneConfig(config);
+            var configSaved = await profileService.SaveCurrentAsync(config);
+            RememberSavedConfig();
+            // 内容确实写入磁盘后才通知核心重载：改动即时生效，且不会因空保存打断进行中的手势。
+            if (configSaved)
+            {
+                coreProcessService.Reload();
+            }
             if (showConfirmation)
             {
                 ShowStatus("设置已保存");
@@ -382,6 +392,27 @@ public partial class MainWindow : Window
         return clone;
     }
 
+    /// <summary>
+    /// 记录已保存的配置快照。只保留 JSON 文本，写盘失败需要回滚时才反序列化，
+    /// 避免每次自动保存都做一次完整的序列化与反序列化。
+    /// </summary>
+    private void RememberSavedConfig()
+    {
+        lastSavedConfigJson = JsonSerializer.Serialize(config);
+    }
+
+    private AppConfig GetLastSavedConfig()
+    {
+        if (lastSavedConfigJson is null)
+        {
+            return new AppConfig();
+        }
+
+        var restored = JsonSerializer.Deserialize<AppConfig>(lastSavedConfigJson) ?? new AppConfig();
+        restored.Normalize();
+        return restored;
+    }
+
     private void RestoreLastSavedConfiguration()
     {
         if (exiting)
@@ -394,7 +425,7 @@ public partial class MainWindow : Window
             ownedWindow.Close();
         }
 
-        ReplaceConfiguration(lastSavedConfig);
+        ReplaceConfiguration(GetLastSavedConfig());
     }
 
     private void ReplaceConfiguration(AppConfig replacement)
@@ -402,7 +433,7 @@ public partial class MainWindow : Window
         loading = true;
         UnsubscribeFromConfig(config);
         config = CloneConfig(replacement);
-        lastSavedConfig = CloneConfig(config);
+        RememberSavedConfig();
         DataContext = config;
         SubscribeToConfig(config);
         UpdateScrollModeRadios();
@@ -957,123 +988,6 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(ResizeWindowForActivePage, DispatcherPriority.Loaded);
     }
 
-    private void ModifierShortcutBox_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.TextBox { Tag: string propertyName } shortcutBox)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        var key = e.Key == Key.System ? e.SystemKey : e.Key;
-        if (key is Key.Delete or Key.Back or Key.Escape)
-        {
-            SetScrollModifier(propertyName, "none");
-            shortcutBox.Focus();
-            return;
-        }
-
-        var token = key switch
-        {
-            Key.LeftCtrl or Key.RightCtrl => "ctrl",
-            Key.LeftAlt or Key.RightAlt => "alt",
-            Key.LeftShift or Key.RightShift => "shift",
-            Key.LWin or Key.RWin => "win",
-            _ => null
-        };
-        if (token is null)
-        {
-            ShowStatus("可使用 Ctrl、Alt、Shift、Win 或中键、按键4、按键5");
-            shortcutBox.Focus();
-            return;
-        }
-
-        var pressed = new HashSet<string>(StringComparer.Ordinal);
-        if (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl) || token == "ctrl")
-        {
-            pressed.Add("ctrl");
-        }
-        if (Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt) || token == "alt")
-        {
-            pressed.Add("alt");
-        }
-        if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift) || token == "shift")
-        {
-            pressed.Add("shift");
-        }
-        if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin) || token == "win")
-        {
-            pressed.Add("win");
-        }
-
-        SetScrollModifier(propertyName, string.Join("+", ModifierOrder.Where(pressed.Contains)));
-        shortcutBox.Focus();
-    }
-
-    private void ModifierShortcutBox_PreviewMouseDown(object sender, MouseButtonEventArgs e)
-    {
-        if (sender is not System.Windows.Controls.TextBox { Tag: string propertyName } shortcutBox)
-        {
-            return;
-        }
-
-        var mouseToken = e.ChangedButton switch
-        {
-            MouseButton.Middle => "mbutton",
-            MouseButton.XButton1 => "xbutton1",
-            MouseButton.XButton2 => "xbutton2",
-            _ => null
-        };
-        if (mouseToken is null)
-        {
-            return;
-        }
-
-        e.Handled = true;
-        coreProcessService.Pause();
-        var pressed = new HashSet<string>(StringComparer.Ordinal);
-        if (Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl))
-        {
-            pressed.Add("ctrl");
-        }
-        if (Keyboard.IsKeyDown(Key.LeftAlt) || Keyboard.IsKeyDown(Key.RightAlt))
-        {
-            pressed.Add("alt");
-        }
-        if (Keyboard.IsKeyDown(Key.LeftShift) || Keyboard.IsKeyDown(Key.RightShift))
-        {
-            pressed.Add("shift");
-        }
-        if (Keyboard.IsKeyDown(Key.LWin) || Keyboard.IsKeyDown(Key.RWin))
-        {
-            pressed.Add("win");
-        }
-        pressed.Add(mouseToken);
-
-        SetScrollModifier(propertyName, string.Join("+", ModifierOrder.Where(pressed.Contains)));
-        shortcutBox.Focus();
-    }
-
-    private void ModifierShortcutBox_MouseEnter(object sender, System.Windows.Input.MouseEventArgs e) =>
-        coreProcessService.Pause();
-
-    private void ModifierShortcutBox_MouseLeave(object sender, System.Windows.Input.MouseEventArgs e) =>
-        coreProcessService.Resume();
-
-    private static readonly string[] ModifierOrder =
-        { "ctrl", "alt", "shift", "win", "mbutton", "xbutton1", "xbutton2" };
-
-    private void SetScrollModifier(string propertyName, string value)
-    {
-        switch (propertyName)
-        {
-            case nameof(ScrollConfig.HorizontalModifier): config.Scroll.HorizontalModifier = value; break;
-            case nameof(ScrollConfig.FastModifier): config.Scroll.FastModifier = value; break;
-            case nameof(ScrollConfig.PrecisionModifier): config.Scroll.PrecisionModifier = value; break;
-            case nameof(ScrollConfig.ZoomModifier): config.Scroll.ZoomModifier = value; break;
-        }
-    }
-
     private void SyncScrollModifiersFromRemaps()
     {
         foreach (var remap in config.Remaps)
@@ -1325,16 +1239,32 @@ public partial class MainWindow : Window
     private void UpdateCoreStatus()
     {
         var running = coreProcessService.IsRunning;
-        AppStatusDot.Fill = new SolidColorBrush((System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(running ? "#168554" : "#98A2B3"));
+        // 状态点只在状态真正变化时重绘，避免每秒无意义地替换画刷并触发一次界面更新。
+        if (lastRunningState == running)
+        {
+            return;
+        }
+
+        lastRunningState = running;
+        AppStatusDot.Fill = running ? RunningStatusBrush : StoppedStatusBrush;
+    }
+
+    private static SolidColorBrush CreateFrozenBrush(byte red, byte green, byte blue)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(red, green, blue));
+        brush.Freeze();
+        return brush;
     }
 
     private void CoreStatusTimer_Tick(object? sender, EventArgs e) => SyncRunningState();
 
     internal void SyncRunningState()
     {
-        if (!loading && !exiting)
+        // 只在配置值与实际状态不一致时写回，避免每秒都触发一次属性变更与保存调度。
+        var running = coreProcessService.IsRunning;
+        if (!loading && !exiting && config.Enabled != running)
         {
-            config.Enabled = coreProcessService.IsRunning;
+            config.Enabled = running;
         }
         UpdateCoreStatus();
     }

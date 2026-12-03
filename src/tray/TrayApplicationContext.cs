@@ -101,7 +101,10 @@ internal sealed class TrayApplicationContext : Forms.ApplicationContext
             }
 
             config.Enabled = coreProcessService.IsRunning;
-            await profileService.SaveCurrentAsync(config);
+            if (await profileService.SaveCurrentAsync(config))
+            {
+                coreProcessService.Reload();
+            }
             trayService.Update(coreProcessService.IsRunning);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)

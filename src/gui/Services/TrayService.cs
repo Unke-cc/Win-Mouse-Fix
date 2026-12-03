@@ -70,11 +70,9 @@ public sealed class TrayService : IDisposable
         lightweightItem.Text = "轻量模式";
         if (lastRunning != running)
         {
-            trayIcon.Visible = false;
             var previousIcon = trayIcon.Icon;
             trayIcon.Icon = iconFactory(running);
             previousIcon?.Dispose();
-            trayIcon.Visible = true;
             lastRunning = running;
         }
         trayIcon.Text = "Win Mouse Fix";

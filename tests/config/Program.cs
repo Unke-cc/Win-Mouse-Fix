@@ -36,6 +36,7 @@ try
     CheckSchema();
     await CheckProfileServiceAsync(Path.Combine(temporaryDirectory, "profile-service"));
     await CheckUpdateServiceAsync();
+    await CheckSaveSkipsUnchangedConfigAsync(Path.Combine(temporaryDirectory, "save-dedup"));
 
     File.WriteAllText(configPath, """
         {
@@ -353,6 +354,31 @@ static void CheckActionOptions()
            (string)modifierConverter.Convert("xbutton1", typeof(string), null!, CultureInfo.InvariantCulture) == "按键4（后退键）" &&
            (string)modifierConverter.Convert("xbutton2", typeof(string), null!, CultureInfo.InvariantCulture) == "按键5（前进键）",
         "Mouse button modifier display names are incorrect.");
+}
+
+/// <summary>
+/// 校验保存去重：内容未变不写盘，内容变化必须写盘，手工改过磁盘文件时也要覆盖回来。
+/// </summary>
+static async Task CheckSaveSkipsUnchangedConfigAsync(string directory)
+{
+    var service = new ConfigurationService(directory);
+    var config = new AppConfig();
+    Assert(await service.SaveAsync(config), "First save should write the configuration file.");
+
+    var path = service.ConfigPath;
+    var stamp = File.GetLastWriteTimeUtc(path);
+    await Task.Delay(20);
+
+    Assert(!await service.SaveAsync(config), "Saving unchanged content must not rewrite the file.");
+    Assert(File.GetLastWriteTimeUtc(path) == stamp, "Unchanged save must leave the file untouched.");
+
+    config.Scroll.Speed = 1.75;
+    Assert(await service.SaveAsync(config), "Changed content must be written to disk.");
+    Assert((await service.LoadAsync()).Scroll.Speed == 1.75, "Changed value did not persist.");
+
+    File.WriteAllText(path, File.ReadAllText(path).Replace("\"speed\": 1.75", "\"speed\": 2.0"));
+    Assert(await service.SaveAsync(config), "Externally edited file must be overwritten on the next save.");
+    Assert((await service.LoadAsync()).Scroll.Speed == 1.75, "External edit was not replaced by in-memory state.");
 }
 
 static async Task CheckProfileServiceAsync(string directory)

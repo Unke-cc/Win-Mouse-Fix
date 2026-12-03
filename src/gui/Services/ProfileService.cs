@@ -65,11 +65,11 @@ public sealed class ProfileService
             .ToArray();
     });
 
-    public Task SaveCurrentAsync(AppConfig config) => Locked(async () =>
+    public Task<bool> SaveCurrentAsync(AppConfig config) => Locked(async () =>
     {
         RequireConfig(config, nameof(config));
         await EnsureInitializedAsync();
-        await SaveCurrentAsyncCore(config);
+        return await SaveCurrentAsyncCore(config);
     });
 
     public Task<ProfileSelection> CreateAsync(string name, AppConfig currentConfig) => Locked(async () =>
@@ -248,10 +248,10 @@ public sealed class ProfileService
         initialized = true;
     }
 
-    private async Task SaveCurrentAsyncCore(AppConfig config)
+    private async Task<bool> SaveCurrentAsyncCore(AppConfig config)
     {
         await SaveProfileAsync(activeProfileName, config);
-        await configurationService.SaveAsync(config);
+        return await configurationService.SaveAsync(config);
     }
 
     private async Task ActivateProfileAsync(string name, AppConfig config)

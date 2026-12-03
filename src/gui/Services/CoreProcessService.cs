@@ -8,7 +8,10 @@ public sealed class CoreProcessService
 {
     private const uint PauseMessage = 0x8002;
     private const uint ResumeMessage = 0x8003;
+    private const uint ReloadMessage = 0x8001;
     private Process? process;
+    private IntPtr engineWindow;
+    private int engineWindowProcessId;
 
     public bool IsRunning
     {
@@ -108,6 +111,12 @@ public sealed class CoreProcessService
 
     public bool Resume() => PostEngineMessage(ResumeMessage);
 
+    /// <summary>
+    /// 通知核心立即重新载入配置。保存成功后调用，让设置改动即时生效，
+    /// 不必等核心的兜底轮询。
+    /// </summary>
+    public bool Reload() => PostEngineMessage(ReloadMessage);
+
     private bool PostEngineMessage(uint message)
     {
         var engineProcess = process is { HasExited: false } ? process : FindExternalProcess();
@@ -118,25 +127,34 @@ public sealed class CoreProcessService
 
         try
         {
-            var sent = false;
-            EnumWindows((window, _) =>
+            // 引擎窗口句柄不变，缓存后就不必每次都遍历全部顶层窗口。
+            // 核心重启后进程 ID 会变，必须重新查找，避免消息发到已退出的旧进程窗口。
+            if (engineWindow == IntPtr.Zero || engineWindowProcessId != engineProcess.Id || !IsWindow(engineWindow))
             {
-                GetWindowThreadProcessId(window, out var processId);
-                if (processId == engineProcess.Id)
-                {
-                    var result = SendMessageTimeout(
-                        window,
-                        message,
-                        IntPtr.Zero,
-                        IntPtr.Zero,
-                        0x0002,
-                        250,
-                        out _);
-                    sent |= result != IntPtr.Zero;
-                }
-                return true;
-            }, IntPtr.Zero);
-            return sent;
+                engineWindow = FindEngineWindow(engineProcess.Id);
+                engineWindowProcessId = engineWindow == IntPtr.Zero ? 0 : engineProcess.Id;
+            }
+
+            if (engineWindow == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            var result = SendMessageTimeout(
+                engineWindow,
+                message,
+                IntPtr.Zero,
+                IntPtr.Zero,
+                0x0002,
+                250,
+                out _);
+            if (result == IntPtr.Zero)
+            {
+                // 句柄失效时清掉缓存，下次重新查找。
+                engineWindow = IntPtr.Zero;
+                engineWindowProcessId = 0;
+            }
+            return result != IntPtr.Zero;
         }
         finally
         {
@@ -145,6 +163,22 @@ public sealed class CoreProcessService
                 engineProcess.Dispose();
             }
         }
+    }
+
+    private static IntPtr FindEngineWindow(int processId)
+    {
+        var found = IntPtr.Zero;
+        EnumWindows((window, _) =>
+        {
+            GetWindowThreadProcessId(window, out var windowProcessId);
+            if (windowProcessId == processId)
+            {
+                found = window;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+        return found;
     }
 
     private Process? FindExternalProcess()
@@ -260,6 +294,10 @@ public sealed class CoreProcessService
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindow(IntPtr window);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr SendMessageTimeout(

@@ -1,6 +1,6 @@
 # Win Mouse Fix 技术选择
 
-适用版本：`0.1.7`。本文记录当前实际采用的组成和仍未实现的方向。
+适用版本：`0.1.8`。本文记录当前实际采用的组成和仍未实现的方向。
 
 ## 1. 已确定的技术方案
 
@@ -12,7 +12,7 @@ Win Mouse Fix 只面向 Windows。鼠标核心固定为 **AutoHotkey v2**，设�
 | 常驻控制 | WinForms `NotifyIcon` | 托盘、核心进程、登录后 `--background` |
 | 页面状态 | WPF 数据绑定 | 界面更新 |
 | 配置 | System.Text.Json | `%AppData%\WinMouseFix\config.json` |
-| 设置生效 | JSON 文件监听 | GUI 保存后核心 250 ms 内检查 |
+| 设置生效 | 窗口消息 + JSON 文件兜底检查 | GUI 保存后立即重载；核心每 1 秒兜底检查 |
 | 配置管理 | ProfileService + JSON | 多套配置、导入导出、备份恢复 |
 | 更新检查 | HttpClient | GitHub 优先，失败改查 Gitee |
 | 内存 | `MemoryService.TrimWorkingSet()` | 隐藏设置窗口或进托盘时修剪工作集 |

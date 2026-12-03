@@ -15,6 +15,9 @@ public sealed class ConfigurationService
         DefaultIgnoreCondition = JsonIgnoreCondition.Never
     };
 
+    // 上次写入磁盘的 JSON 文本，用于跳过内容完全相同的重复写盘。
+    private string? lastWrittenJson;
+
     public ConfigurationService(string? configDirectory = null)
     {
         ConfigDirectory = string.IsNullOrWhiteSpace(configDirectory)
@@ -86,13 +89,25 @@ public sealed class ConfigurationService
         }
     }
 
-    public Task SaveAsync(AppConfig config)
+    /// <summary>
+    /// 保存配置。返回 true 表示磁盘内容确实发生了变化，false 表示内容相同、已跳过写入。
+    /// </summary>
+    public Task<bool> SaveAsync(AppConfig config)
     {
         config.Normalize();
+        var json = JsonSerializer.Serialize(config, JsonOptions);
+
+        // 内容没变就不写盘：设置页每次改动都会走到这里，重复写入既浪费磁盘也会触发核心重载。
+        // 还要确认磁盘上仍是上次写入的内容，避免用户手工改过文件后被内存缓存覆盖。
+        if (json == lastWrittenJson && FileMatches(json))
+        {
+            return Task.FromResult(false);
+        }
+
         Directory.CreateDirectory(ConfigDirectory);
 
         var temporaryPath = ConfigPath + ".tmp";
-        File.WriteAllText(temporaryPath, JsonSerializer.Serialize(config, JsonOptions));
+        File.WriteAllText(temporaryPath, json);
         if (File.Exists(ConfigPath))
         {
             File.Replace(temporaryPath, ConfigPath, null);
@@ -102,7 +117,24 @@ public sealed class ConfigurationService
             File.Move(temporaryPath, ConfigPath);
         }
 
-        return Task.CompletedTask;
+        lastWrittenJson = json;
+        return Task.FromResult(true);
+    }
+
+    private bool FileMatches(string json)
+    {
+        try
+        {
+            return File.Exists(ConfigPath) && File.ReadAllText(ConfigPath) == json;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private void PreserveInvalidConfig()

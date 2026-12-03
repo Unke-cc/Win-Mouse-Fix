@@ -1,6 +1,6 @@
 # 发布与安装
 
-本文说明 Win Mouse Fix `0.1.7` 安装程序的生成、安装、更新、卸载和发布检查。目标系统为 Windows 11 x64，兼容 Windows 10 22H2 x64。
+本文说明 Win Mouse Fix `0.1.8` 安装程序的生成、安装、更新、卸载和发布检查。目标系统为 Windows 11 x64，兼容 Windows 10 22H2 x64。
 
 ## 生成安装程序
 
@@ -14,7 +14,7 @@
 成功后得到：
 
 - `dist/app/`：便携运行目录。
-- `dist/WinMouseFix-Setup-0.1.7.exe`：当前用户安装程序。
+- `dist/WinMouseFix-Setup-0.1.8.exe`：当前用户安装程序。
 
 发布时记录安装包大小和 SHA256，以最后一次打包输出为准。
 
@@ -39,11 +39,11 @@
 
 关于页默认只查正式版；勾选 Beta 后接受预发布。先读 GitHub `Unke-cc/Win-Mouse-Fix`（约 3 秒），失败改查 Gitee `unkecc/Win-Mouse-Fix`。项目主页、许可、更新页使用本次可访问的同一来源。
 
-两边使用相同 `v0.1.7` tag，上传同一安装包和 `.sha256`。正式版不能标预发布。发现新版本后，用户确认才下载和安装。
+两边使用相同 `v0.1.8` tag，上传同一安装包和 `.sha256`。正式版不能标预发布。发现新版本后，用户确认才下载和安装。
 
 ## 发布检查
 
-发布前执行 [发布候选检查清单](../tests/manual/mvp-checklist.md) 和 [0.1.7 发布验收清单](../tests/manual/v0.1.7-release-checklist.md)，至少确认：
+发布前执行 [发布候选检查清单](../tests/manual/mvp-checklist.md) 和 [0.1.8 发布验收清单](../tests/manual/v0.1.8-release-checklist.md)，至少确认：
 
 1. Windows 10 22H2 x64 和 Windows 11 x64 可安装启动。
 2. 重复启动只显示已有窗口；`WinMouseFix.Tray.exe --background` 只进托盘。

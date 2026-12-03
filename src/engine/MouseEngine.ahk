@@ -41,8 +41,9 @@ class WinMouseFixEngine {
 
         this.mouseManager.Start()
         this.watchTimer := ObjBindMethod(this, "WatchConfiguration")
-        ; 间隔 250 毫秒。检查文件是否变化。
-        SetTimer(this.watchTimer, 250)
+        ; 1 秒兜底轮询：设置窗口保存后会立即发 0x8001，轮询只负责兜住手工改文件等情况。
+        ; 4 Hz 轮询在空闲时就要吃掉约 1% CPU，降低频率对用户没有任何感知差异。
+        SetTimer(this.watchTimer, 1000)
         OnMessage(WinMouseFixEngine.ReloadMessage, ObjBindMethod(this, "OnReloadMessage"))
         OnMessage(WinMouseFixEngine.PauseMessage, ObjBindMethod(this, "OnPauseMessage"))
         OnMessage(WinMouseFixEngine.ResumeMessage, ObjBindMethod(this, "OnResumeMessage"))
