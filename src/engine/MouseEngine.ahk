@@ -118,7 +118,46 @@ class WinMouseFixEngine {
             || MouseManager.ShouldResetStaleButton(Map("isDown", false), false) {
             throw Error("Mouse button state recovery check failed.")
         }
+        ; 按住时重载配置（保存设置会触发）不能让按键卡在按下状态。
+        ; 这是 0.1.8 用户反馈“用一段时间后按键没反应”的根因，必须有回归检查。
+        this.ValidateHeldButtonRecovery()
         return true
+    }
+
+    ValidateHeldButtonRecovery() {
+        ; 自检期间不置 started，避免真的去挂全局鼠标钩子，只验证状态机。
+        probe := MouseManager(this.config, this.appRuleManager, this.actionManager)
+        probe.OnButtonDown("XButton1")
+        if !probe.states["XButton1"]["isDown"] || probe.states["XButton1"]["mode"] != "mapped" {
+            throw Error("Held button self-check setup failed.")
+        }
+        ; 测试环境里没有真实按键按下，重载后必须立即复位，而不是停在 suppressed。
+        probe.SetConfig(this.config)
+        state := probe.states["XButton1"]
+        if state["isDown"] || state["mode"] != "idle" {
+            throw Error("Reloading while a button is held left the button stuck.")
+        }
+        ; 复位之后再次按下必须能重新进入映射状态。
+        probe.OnButtonDown("XButton1")
+        if !probe.states["XButton1"]["isDown"] || probe.states["XButton1"]["mode"] != "mapped" {
+            throw Error("Button did not recover after a configuration reload.")
+        }
+        ; 暂停（CancelAll suppressHeld）同理：物理键已松开时必须立即复位，
+        ; 否则恢复接管后该键会一直停留在 suppressed。
+        probe.CancelAll(true)
+        if probe.states["XButton1"]["isDown"] || probe.states["XButton1"]["mode"] != "idle" {
+            throw Error("Pausing while a button is held left the button stuck.")
+        }
+        probe.OnButtonDown("XButton1")
+        if !probe.states["XButton1"]["isDown"] || probe.states["XButton1"]["mode"] != "mapped" {
+            throw Error("Button did not recover after pausing.")
+        }
+        ; 按下记录残留、物理键其实已松开时，新的一次按下必须照常处理，不能被吞掉。
+        probe.states["XButton1"]["mode"] := "suppressed"
+        probe.OnButtonDown("XButton1")
+        if !probe.states["XButton1"]["isDown"] || probe.states["XButton1"]["mode"] != "mapped" {
+            throw Error("A stale down state swallowed the next button press.")
+        }
     }
 
     ; 指纹变了就重载。
@@ -138,11 +177,18 @@ class WinMouseFixEngine {
 
     ; 暂停后不再映射。调用 CancelAll。
     Pause(*) {
+        ; 只在状态真正变化时记一行：暂停/恢复是排查“按键没反应”的第一现场。
+        if !this.appRuleManager.userPaused {
+            EngineLog("pause requested by settings window")
+        }
         this.appRuleManager.SetPaused(true)
         this.mouseManager.CancelAll(true)
     }
 
     Resume(*) {
+        if this.appRuleManager.userPaused {
+            EngineLog("resume requested by settings window")
+        }
         this.appRuleManager.SetPaused(false)
     }
 

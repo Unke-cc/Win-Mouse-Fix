@@ -3,7 +3,7 @@
 Win Mouse Fix 是面向 Windows 的鼠标辅助工具。通过设置窗口配置中键、侧键手势和滚轮手感，让鼠标按自己的习惯工作。
 
 > [!NOTE]
-> 当前版本为 `0.1.8`。安装程序为 `dist/WinMouseFix-Setup-0.1.8.exe`。欢迎在不同鼠标和 Windows 10/11 上试用并反馈。
+> 当前版本为 `0.1.9`。安装程序为 `dist/WinMouseFix-Setup-0.1.9.exe`。欢迎在不同鼠标和 Windows 10/11 上试用并反馈。
 
 ## 项目目标
 
@@ -12,7 +12,7 @@ Win Mouse Fix 是面向 Windows 的鼠标辅助工具。通过设置窗口配置
 - 排除应用和全屏时暂停增强功能，离开后恢复。
 - 常驻系统托盘，设置窗口按需打开。
 
-## 0.1.8 核心功能
+## 0.1.9 核心功能
 
 - 自定义中键、按键 4、按键 5；支持点击、双击、长按、按住滚动、按住拖动。
 - 左键、右键不能作为手势键，保持系统原始行为。
@@ -73,7 +73,7 @@ docs/           # 产品与技术文档
 .\scripts\package.ps1
 ```
 
-输出 `dist/WinMouseFix-Setup-0.1.8.exe`。找不到 Inno Setup 时，把 `INNO_SETUP_COMPILER` 指向 `ISCC.exe`。
+输出 `dist/WinMouseFix-Setup-0.1.9.exe`。找不到 Inno Setup 时，把 `INNO_SETUP_COMPILER` 指向 `ISCC.exe`。
 
 安装到 `%LocalAppData%\Programs\Win Mouse Fix`（当前用户，可不选管理员）。更新和卸载保留 `%AppData%\WinMouseFix`；卸载删除登录运行登记。登录运行命令为 `WinMouseFix.Tray.exe --background`。步骤见 [发布与安装](./docs/release-guide.md)。
 
@@ -90,7 +90,7 @@ docs/           # 产品与技术文档
 - [应用设计](./docs/application-design.md)
 - [技术选择](./docs/technology-selection.md)
 - [发布与安装](./docs/release-guide.md)
-- [0.1.8 发布说明](./docs/v0.1.8-release-notes.md)
+- [0.1.9 发布说明](./docs/v0.1.9-release-notes.md)
 
 ## 后续方向
 
@@ -105,4 +105,4 @@ docs/           # 产品与技术文档
 
 ## License
 
-本仓库源码公开可见，但不使用 OSI 批准的 open-source license。Win Mouse Fix `0.1.8` 允许个人非商业使用、学习和私人修改；商业使用需要胡文凯事先书面许可。详见 [LICENSE.md](./LICENSE.md)、[COMMERCIAL-LICENSE.md](./COMMERCIAL-LICENSE.md)、[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
+本仓库源码公开可见，但不使用 OSI 批准的 open-source license。Win Mouse Fix `0.1.9` 允许个人非商业使用、学习和私人修改；商业使用需要胡文凯事先书面许可。详见 [LICENSE.md](./LICENSE.md)、[COMMERCIAL-LICENSE.md](./COMMERCIAL-LICENSE.md)、[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。

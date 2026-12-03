@@ -3,7 +3,7 @@
 ## 1. 文档信息
 
 - 状态：与仓库当前实现一致
-- 适用版本：0.1.8
+- 适用版本：0.1.9
 - 用途：统一产品范围、用户操作、程序组成、发布方式和验收标准
 
 ## 2. 产品目标
@@ -21,7 +21,7 @@ Win Mouse Fix 是 Windows 鼠标辅助工具，交互参考 Mac Mouse Fix 3.0.8�
 - 左键、右键永不作为手势键。
 - 不把触控板当主输入；未选择平滑或惯性时，不全局接管滚轮速度。
 
-## 3. 0.1.8 已实现范围
+## 3. 0.1.9 已实现范围
 
 - 中键、按键 4、按键 5 的点击、双击、长按、按住滚动、按住拖动。
 - 普通动作列表，以及按住滚动 / 按住拖动专用融合动作。
@@ -70,7 +70,9 @@ Win Mouse Fix 是 Windows 鼠标辅助工具，交互参考 Mac Mouse Fix 3.0.8�
 
 负责按键手势、滚轮模式、活动应用识别、全屏暂停。滚轮热键仅在 `takeOverWheel` 为真，或已映射按键处于按下时注册；原生模式平时完全放行系统滚轮和触控板。
 
-惯性：同向连续至少 4 格，且最近间隔平均小于 60 ms 才注入动量；反向或间隔超过 160 ms 重置；阻尼 0.72，速度低于 0.25 停止。按住按钮的手势滚轮不走平滑/惯性。热键频率上限 2000 次 / 2 秒，并挂 `OnError`，避免快滚退出。位移检测定时器仅在已映射按键按下时以 15 ms 运行。
+惯性：同向连续至少 4 格，且最近间隔平均小于 60 ms 才注入动量；反向或间隔超过 160 ms 重置；阻尼 0.72，速度低于 0.25 停止。按住按钮的手势滚轮不走平滑/惯性。热键频率上限 2000 次 / 2 秒，并挂 `OnError`，避免快滚退出。位移检测定时器只在「已映射且还需要判定拖拽」时以 15 ms 运行；按键记录为按下但已无手势可判定时降为 1 秒看门狗，负责复位丢失的松手消息；无按下状态时完全休眠。
+
+按键状态机必须保证「按下记录」不会滞留：重载配置、切换排除规则、暂停与恢复时先核对物理键是否真的还按着，已松开就立即复位；热键注册失败按 1 秒、2 秒退避重试 5 次并写 `%AppData%\WinMouseFix\engine.log`，避免单次注册失败导致该键永久失效。
 
 左键、右键不得注册为手势热键。
 
@@ -91,7 +93,7 @@ GUI 延迟 400 ms 写 JSON，保存后立即发 `0x8001` 让核心重载；核�
 
 ### 6.6 Inno Setup
 
-当前用户安装，默认 `%LocalAppData%\Programs\Win Mouse Fix`。固定 `AppId`。不删除 `%AppData%\WinMouseFix`。卸载删除登录运行登记。`package.ps1` 输出 `dist/WinMouseFix-Setup-0.1.8.exe`。
+当前用户安装，默认 `%LocalAppData%\Programs\Win Mouse Fix`。固定 `AppId`。不删除 `%AppData%\WinMouseFix`。卸载删除登录运行登记。`package.ps1` 输出 `dist/WinMouseFix-Setup-0.1.9.exe`。
 
 ### 6.7 系统与体积
 
@@ -159,12 +161,15 @@ config/default.json
 
 优先级：退出或重新载入 > 用户暂停 > 排除应用 / 全屏暂停 > 正常启用。
 
+设置窗口的按键录入区会在指针进入时暂停核心，指针移出、窗口失去焦点、最小化或隐藏到托盘都必须恢复接管；任何一条路径漏掉都会让所有手势表现为无响应。
+
 全屏暂停识别普通窗口状态且完整覆盖显示器的窗口。普通最大化、桌面、任务栏、虚拟桌面切换界面不暂停。多显示器时可能误判，这是已知限制。
 
 - 配置不存在：按鼠标按键数写默认配置。
 - 配置无效：保留原文件副本，用默认配置并提示。
 - 应用路径失效：标记不可用，不自动删除。
 - 动作中断：释放已按下的键。
+- 热键注册失败：记录日志并退避重试；重试仍失败时该键保持系统原始行为，不影响其他键。
 
 ## 12. 当前限制
 
@@ -202,15 +207,15 @@ config/default.json
 ### 13.4 打包
 
 - `validate.ps1` 成功。
-- `package.ps1` 生成 `dist/WinMouseFix-Setup-0.1.8.exe`。
+- `package.ps1` 生成 `dist/WinMouseFix-Setup-0.1.9.exe`。
 - GUI+托盘依赖不超过 10 MiB。
 - 开始菜单、更新、卸载、便携、登录静默运行符合预期。
 
-手工清单见 [mvp-checklist.md](../tests/manual/mvp-checklist.md) 和 [v0.1.8-release-checklist.md](../tests/manual/v0.1.8-release-checklist.md)。
+手工清单见 [mvp-checklist.md](../tests/manual/mvp-checklist.md) 和 [v0.1.9-release-checklist.md](../tests/manual/v0.1.9-release-checklist.md)。
 
 ## 14. 相关文档
 
 - [MacMouseFix 3.0.8 功能盘点](./macmousefix-feature-inventory.md)
 - [技术选择](./technology-selection.md)
 - [发布与安装](./release-guide.md)
-- [0.1.8 发布说明](./v0.1.8-release-notes.md)
+- [0.1.9 发布说明](./v0.1.9-release-notes.md)

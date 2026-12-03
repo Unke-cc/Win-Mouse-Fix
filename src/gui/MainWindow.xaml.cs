@@ -772,7 +772,7 @@ public partial class MainWindow : Window
         CaptureStateText.Text = pointerInCaptureArea ? "按住中键或侧键以录入或测试手势" : "移入此区域以录入或测试手势";
         if (!pointerInCaptureArea)
         {
-            coreProcessService.Resume();
+            ReleaseCapturePause();
         }
 
         e.Handled = true;
@@ -791,7 +791,7 @@ public partial class MainWindow : Window
         CaptureStateText.Text = pointerInCaptureArea ? "按住中键或侧键以录入或测试手势" : "移入此区域以录入或测试手势";
         if (!pointerInCaptureArea)
         {
-            coreProcessService.Resume();
+            ReleaseCapturePause();
         }
     }
 
@@ -1296,7 +1296,70 @@ public partial class MainWindow : Window
         if (WindowState == WindowState.Minimized)
         {
             MemoryService.TrimWorkingSet();
+            AbortCaptureSession();
         }
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        // 鼠标在捕获区按下后 Alt+Tab 切走、窗口被别的窗口盖住时收不到 MouseLeave，
+        // 核心会一直停在暂停状态，表现为所有按键手势全部失灵。
+        AbortCaptureSession();
+    }
+
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        // 切回来时指针可能已经停在捕获区上方，不会再触发 MouseEnter，
+        // 这里补一次暂停，保证录入区仍然按原设计屏蔽真实映射。
+        if (CaptureArea is { IsMouseOver: true } && capturedButton is null)
+        {
+            pointerInCaptureArea = true;
+            coreProcessService.Pause();
+        }
+    }
+
+    /// <summary>
+    /// 结束正在进行的按键录入并恢复核心接管。窗口切走、最小化时必须走这里，
+    /// 否则录入状态和暂停状态都会一直挂着。
+    /// </summary>
+    private void AbortCaptureSession()
+    {
+        if (capturedButton is not null)
+        {
+            captureHoldTimer.Stop();
+            capturedButton = null;
+            // 中断录入时丢弃未结算的点击，不能凭空写进一条映射。
+            captureClickTimer.Stop();
+            pendingClickButton = null;
+            CaptureArea.ReleaseMouseCapture();
+            ResetCapturedGestureState();
+        }
+
+        pointerInCaptureArea = false;
+        coreProcessService.Resume();
+    }
+
+    /// <summary>
+    /// 只要指针已经不在捕获区、也没有正在录入的按键，就必须把核心从暂停恢复回来。
+    /// 鼠标移出、切走窗口、最小化、隐藏到托盘都要走这一条兜底路径。
+    /// </summary>
+    private void ReleaseCapturePause()
+    {
+        if (capturedButton is not null)
+        {
+            return;
+        }
+
+        // 窗口仍在前台、指针也确实还在捕获区时保持暂停，方便继续录入或测试手势。
+        if (IsVisible && WindowState != WindowState.Minimized && CaptureArea is { IsMouseOver: true })
+        {
+            return;
+        }
+
+        pointerInCaptureArea = false;
+        coreProcessService.Resume();
     }
 
     private void UpdateScrollModeRadios()

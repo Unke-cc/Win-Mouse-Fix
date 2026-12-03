@@ -1,10 +1,10 @@
 # MacMouseFix 3.0.8 功能盘点与 Windows 映射
 
-本文根据 MacMouseFix 3.0.8 整理用户功能和交互，作为 Win Mouse Fix `0.1.8` 的对照。以本表「Win Mouse Fix」列为准。
+本文根据 MacMouseFix 3.0.8 整理用户功能和交互，作为 Win Mouse Fix `0.1.9` 的对照。以本表「Win Mouse Fix」列为准。
 
 ## 1. 视图结构与模块映射
 
-| 页面 | MacMouseFix 核心功能 | Win Mouse Fix 0.1.8 |
+| 页面 | MacMouseFix 核心功能 | Win Mouse Fix 0.1.9 |
 |---|---|---|
 | General | 总开关、菜单栏常驻、更新检查、预览版本 | 「启动 Win Mouse Fix」总开关；登录运行与全屏暂停固定开启（无界面开关）；双源更新在关于页 |
 | Buttons | 移入新增手势、动作下拉、列表管理 | 150 px 加号录入区、130 px 左列贯通表格；手势键仅中键和侧键 |

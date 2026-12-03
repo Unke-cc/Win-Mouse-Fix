@@ -17,6 +17,7 @@ internal sealed class TrayApplicationContext : Forms.ApplicationContext
     private readonly EventWaitHandle readyEvent;
     private readonly RegisteredWaitHandle shutdownRegistration;
     private bool exiting;
+    private bool disposed;
     private int shutdownRequested;
 
     public TrayApplicationContext()
@@ -69,8 +70,12 @@ internal sealed class TrayApplicationContext : Forms.ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        // Dispose 可能被调用两次（退出线程与 using 收尾各一次）。
+        // 没有这道闸门时第二次会去 Reset 已释放的事件句柄，
+        // 抛 ObjectDisposedException 让托盘进程以崩溃收场。
+        if (disposing && !disposed)
         {
+            disposed = true;
             statusTimer.Stop();
             statusTimer.Dispose();
             shutdownRegistration.Unregister(null);

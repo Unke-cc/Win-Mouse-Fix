@@ -2,6 +2,9 @@
 
 ; 注册热键。跟踪按下、点击、长按、拖动、滚轮。
 class MouseManager {
+    ; 热键注册失败后的最大重试次数，避免系统持续拒绝时空转。
+    static MaxHotkeyRetries := 5
+
     __New(config, appRuleManager, actionManager) {
         this.appRuleManager := appRuleManager
         this.actionManager := actionManager
@@ -23,6 +26,9 @@ class MouseManager {
         this.inertiaRecentIntervals := []
         this.inertiaTimer := ObjBindMethod(this, "ProcessInertiaWheel")
         this.motionTimer := ObjBindMethod(this, "CheckMotionAndContext")
+        this.hotkeyRetryTimer := ObjBindMethod(this, "RetryFailedHotkeys")
+        this.failedButtons := []
+        this.hotkeyRetryCount := 0
         this.lastCanHandle := appRuleManager.ShouldHandle()
         this.wheelHookActive := false
         this.SetConfig(config)
@@ -113,22 +119,72 @@ class MouseManager {
 
     RegisterHotkeys() {
         this.registeredButtons := []
+        this.failedButtons := []
         for buttonName, state in this.states {
-            ; $ 防止 Send 重入。* 有修饰键也触发。
-            try {
-                Hotkey("$*" buttonName, ObjBindMethod(this, "OnButtonDown", buttonName), "On")
-                Hotkey("$*" buttonName " Up", ObjBindMethod(this, "OnButtonUp", buttonName), "On")
-                this.registeredButtons.Push(buttonName)
-            } catch Error as registrationError {
-                try Hotkey("$*" buttonName, "Off")
-                ; 设备缺键则忽略。
-                FileAppend("Ignoring unsupported input " buttonName ": " registrationError.Message "`n", "**")
+            if !this.RegisterButtonHotkeys(buttonName) {
+                this.failedButtons.Push(buttonName)
             }
+        }
+        ; 全部注册成功才清零重试计数，避免一次偶然失败耗尽重试次数。
+        if this.failedButtons.Length = 0 {
+            this.hotkeyRetryCount := 0
         }
         this.wheelHookActive := false
         this.EnsureWheelHotkeys()
         ; 按需启动位移检测，避免日常空转。
         this.EnsureMotionTimer()
+        this.ScheduleHotkeyRetry()
+    }
+
+    ; 注册单个按键的按下与弹起。两者必须成对成功，否则视为失败整体回滚。
+    ; $ 防止 Send 重入，* 有修饰键也触发。
+    RegisterButtonHotkeys(buttonName) {
+        try {
+            Hotkey("$*" buttonName, ObjBindMethod(this, "OnButtonDown", buttonName), "On")
+            Hotkey("$*" buttonName " Up", ObjBindMethod(this, "OnButtonUp", buttonName), "On")
+        } catch Error as registrationError {
+            try Hotkey("$*" buttonName, "Off")
+            try Hotkey("$*" buttonName " Up", "Off")
+            try EngineLog("hotkey registration failed for " buttonName ": " registrationError.Message)
+            return false
+        }
+        this.registeredButtons.Push(buttonName)
+        return true
+    }
+
+    ; 重注册配置时热键偶发失败（钩子重建、系统繁忙），失败即永久失键。
+    ; 这里按秒退避重试有限次数，让按键自己恢复，而不是等用户重启核心。
+    ScheduleHotkeyRetry() {
+        if this.failedButtons.Length = 0 || this.hotkeyRetryCount >= MouseManager.MaxHotkeyRetries {
+            return
+        }
+        SetTimer(this.hotkeyRetryTimer, -1000)
+    }
+
+    RetryFailedHotkeys(*) {
+        if !this.started {
+            return
+        }
+        this.hotkeyRetryCount += 1
+        remaining := []
+        for buttonName in this.failedButtons {
+            if this.RegisterButtonHotkeys(buttonName) {
+                try EngineLog("hotkey recovered for " buttonName)
+            } else {
+                remaining.Push(buttonName)
+            }
+        }
+        this.failedButtons := remaining
+        if remaining.Length = 0 {
+            this.hotkeyRetryCount := 0
+            this.EnsureWheelHotkeys()
+            return
+        }
+        if this.hotkeyRetryCount >= MouseManager.MaxHotkeyRetries {
+            try EngineLog("hotkey registration gave up for " remaining.Length " button(s)")
+            return
+        }
+        SetTimer(this.hotkeyRetryTimer, -2000)
     }
 
     Stop() {
@@ -142,6 +198,8 @@ class MouseManager {
 
     UnregisterHotkeys() {
         SetTimer(this.motionTimer, 0)
+        SetTimer(this.hotkeyRetryTimer, 0)
+        this.failedButtons := []
         SetTimer(this.smoothTimer, 0)
         this.smoothQueue := []
         this.ClearInertia()
@@ -165,8 +223,12 @@ class MouseManager {
             SetTimer(this.motionTimer, 0)
             return
         }
-        if this.HasActiveMappedButton() {
+        if this.HasPendingDragGesture() {
             SetTimer(this.motionTimer, 15)
+        } else if this.HasAnyDownState() {
+            ; 还有按键记录为按下时保留低频看门狗：负责在物理键已松开但没收到 Up 消息时复位状态。
+            ; 没有这个兜底，suppressed / native 状态一旦滞留，按键就会永久失效。
+            SetTimer(this.motionTimer, 1000)
         } else {
             SetTimer(this.motionTimer, 0)
         }
@@ -213,11 +275,49 @@ class MouseManager {
         return false
     }
 
+    HasAnyDownState() {
+        for _, state in this.states {
+            if state["isDown"] {
+                return true
+            }
+        }
+        return false
+    }
+
+    ; 只有“还可能需要判定拖拽”的按键才需要 15ms 位移检测。
+    ; 长按动作、滚轮手势和拖拽手势已经触发后都不再需要，继续空转只会白占 CPU。
+    HasPendingDragGesture() {
+        for _, state in this.states {
+            if !state["isDown"] || state["mode"] != "mapped" {
+                continue
+            }
+            if state["consumed"] || state["gestureUsed"] {
+                continue
+            }
+            if state["interaction"] != "none" {
+                continue
+            }
+            return true
+        }
+        return false
+    }
+
     OnButtonDown(buttonName, *) {
         state := this.states[buttonName]
-        ; 重复按下消息忽略。
+        ; 重复按下消息忽略。但如果记录为按下、物理键其实已经松开，说明 Up 消息丢了
+        ; （热键重注册、窗口抢占鼠标捕获等都会造成）。此时必须就地复位再继续处理，
+        ; 否则这一次按下会被吞掉，按键表现为永久无响应。
         if state["isDown"] {
-            return
+            if GetKeyState(buttonName, "P") {
+                return
+            }
+            SetTimer(state["clickTimer"], 0)
+            SetTimer(state["holdTimer"], 0)
+            if state["mode"] = "native" {
+                ; 之前替系统按下过，补一次弹起，避免目标程序认为按键一直按着。
+                this.actionManager.SendButtonUp(buttonName)
+            }
+            this.ResetPhysicalState(state)
         }
 
         ; 不接管。记下 native，原样按下。
@@ -301,7 +401,7 @@ class MouseManager {
             return
         }
         if !this.appRuleManager.ShouldHandle() {
-            this.SuppressUntilRelease(state)
+            this.SuppressUntilRelease(buttonName, state)
             return
         }
 
@@ -348,6 +448,11 @@ class MouseManager {
 
     CheckMotionAndContext(*) {
         for buttonName, state in this.states {
+            ; 只对记录为按下的按键查询物理状态。映射表里未按下的按键也要查的话，
+            ; 每次看门狗都会对所有映射键走一遍钩子往返，空闲时白白占 CPU。
+            if !state["isDown"] {
+                continue
+            }
             if !MouseManager.ShouldResetStaleButton(state, GetKeyState(buttonName, "P")) {
                 continue
             }
@@ -424,7 +529,7 @@ class MouseManager {
             state := this.states[activeButton]
             ; 按住中失去接管。滚轮交回系统。
             if !this.appRuleManager.ShouldHandle() {
-                this.SuppressUntilRelease(state)
+                this.SuppressUntilRelease(activeButton, state)
                 this.actionManager.SendWheel(direction)
                 return
             }
@@ -718,7 +823,14 @@ class MouseManager {
             state["wheelDirections"] := Map()
             ; suppressHeld 为真：mapped 且仍按下，改成 suppressed。
             if state["isDown"] && state["mode"] = "mapped" && suppressHeld {
-                state["mode"] := "suppressed"
+                ; 只在物理键确实还按着时才等 Up 消息；已经松开就立即复位，
+                ; 否则暂停/切换配置时正好松手的这一下会让按键永久卡在按下状态。
+                if GetKeyState(buttonName, "P") {
+                    state["mode"] := "suppressed"
+                } else {
+                    state["isDown"] := false
+                    state["mode"] := "idle"
+                }
             } else if !state["isDown"] {
                 state["mode"] := "idle"
             }
@@ -734,7 +846,7 @@ class MouseManager {
     }
 
     ; 松手之前不再触发映射。
-    SuppressUntilRelease(state) {
+    SuppressUntilRelease(buttonName, state) {
         SetTimer(state["clickTimer"], 0)
         SetTimer(state["holdTimer"], 0)
         state["pendingClicks"] := 0
@@ -742,7 +854,14 @@ class MouseManager {
         state["gestureUsed"] := false
         state["interaction"] := "none"
         state["wheelDirections"] := Map()
-        state["mode"] := "suppressed"
+        ; 物理键已经松开时不能停在 suppressed：那会让 isDown 永久为真，按键从此不再响应。
+        ; 仍按住时进入 suppressed，等 Up 消息或看门狗复位。
+        if GetKeyState(buttonName, "P") {
+            state["mode"] := "suppressed"
+        } else {
+            this.ResetPhysicalState(state)
+            return
+        }
         this.EnsureWheelHotkeys()
         this.EnsureMotionTimer()
         this.actionManager.ReleaseAll()
@@ -758,5 +877,23 @@ class MouseManager {
         state["pendingClicks"] := 0
         this.EnsureWheelHotkeys()
         this.EnsureMotionTimer()
+    }
+}
+
+; 引擎运行日志。只在异常路径调用，避免影响热路径性能。
+; 编译后的 GUI 程序没有控制台，stderr 会被丢弃，出问题后无从排查。
+EngineLog(message) {
+    static logPath := ""
+    if logPath = "" {
+        logPath := A_AppData "\WinMouseFix\engine.log"
+    }
+    try {
+        DirCreate(A_AppData "\WinMouseFix")
+        ; 超过 256 KB 直接截断，防止长期运行把磁盘写满。
+        if FileExist(logPath) && FileGetSize(logPath) > 262144 {
+            FileDelete(logPath)
+        }
+        FileAppend("[" FormatTime(, "yyyy-MM-dd HH:mm:ss") "] " message "`n", logPath, "UTF-8")
+    } catch {
     }
 }
